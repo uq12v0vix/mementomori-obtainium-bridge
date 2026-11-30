@@ -17,21 +17,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Read official version information
+      - name: Read official version and update history
         run: |
           python3 - <<'PY'
           import re
+          import json
           import urllib.request
           from pathlib import Path
           from html import escape
           from urllib.parse import urljoin, urlparse
+          from datetime import datetime, timezone
 
           url = "https://mememori-game.com/apps/vars.js"
 
           with urllib.request.urlopen(url, timeout=30) as response:
               raw = response.read()
 
-          # Detect the file encoding
           if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
               js = raw.decode("utf-16")
           else:
@@ -43,16 +44,49 @@ jobs:
           apk_match = re.search(
               r"""var\s+downloadApk\s*=\s*['"]([^'"]+)['"]""", js
           )
+          date_match = re.search(
+              r"""var\s+lastUpdated\s*=\s*['"]([^'"]+)['"]""", js
+          )
 
           if not version_match or not apk_match:
               raise SystemExit("Could not read official version information.")
 
           version = version_match.group(1)
           apk = urljoin("https://mememori-game.com/", apk_match.group(1))
+          official_date = date_match.group(1) if date_match else ""
 
           parsed = urlparse(apk)
           if parsed.scheme != "https" or parsed.hostname != "mememori-game.com":
               raise SystemExit("Unexpected APK URL.")
+
+          history_path = Path("history.json")
+
+          if history_path.exists():
+              history = json.loads(history_path.read_text(encoding="utf-8"))
+          else:
+              history = []
+
+          if not isinstance(history, list):
+              raise SystemExit("Invalid history.json format.")
+
+          if not any(item.get("version") == version for item in history):
+              history.insert(0, {
+                  "version": version,
+                  "date": official_date,
+                  "url": apk
+              })
+
+          history_path.write_text(
+              json.dumps(history, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8"
+          )
+
+          rows = "\n".join(
+              f'<li><strong>{escape(item["version"])}</strong> — '
+              f'{escape(item.get("date", ""))} — '
+              f'<a href="{escape(item["url"], quote=True)}">Official APK</a></li>'
+              for item in history
+          )
 
           page = f"""<!doctype html>
           <html lang="en">
@@ -65,13 +99,15 @@ jobs:
             <h1>MementoMori BOI</h1>
             <p>Version: {escape(version)}</p>
             <a href="{escape(apk, quote=True)}">Download official APK</a>
+            <h2>Version history</h2>
+            <ul>{rows}</ul>
           </body>
           </html>
           """
 
           Path("index.html").write_text(page, encoding="utf-8")
-          print("Updated version:", version)
-          print("Official APK URL:", apk)
+          print("Current version:", version)
+          print("Versions in history:", len(history))
           PY
 
       - name: Commit updated page
