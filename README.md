@@ -190,4 +190,3 @@ Make sure the HTML page contains a direct `.apk` link and that the version extra
 The automation scripts and documentation in this repository may be used and modified under the MIT License.
 
 This license does not apply to MementoMori, its APK, trademarks, or other third-party content.
-```
