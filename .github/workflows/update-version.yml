@@ -24,24 +24,34 @@ jobs:
           import urllib.request
           from pathlib import Path
           from html import escape
+          from urllib.parse import urljoin, urlparse
 
           url = "https://mememori-game.com/apps/vars.js"
 
           with urllib.request.urlopen(url, timeout=30) as response:
-              js = response.read().decode("utf-8")
+              raw = response.read()
 
-          version = re.search(r"""var\s+apkVersion\s*=\s*['"]([^'"]+)['"]""", js)
-          apk = re.search(r"""var\s+downloadApk\s*=\s*['"]([^'"]+)['"]""", js)
+          # Detect the file encoding
+          if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+              js = raw.decode("utf-16")
+          else:
+              js = raw.decode("utf-8-sig")
 
-          if not version or not apk:
+          version_match = re.search(
+              r"""var\s+apkVersion\s*=\s*['"]([^'"]+)['"]""", js
+          )
+          apk_match = re.search(
+              r"""var\s+downloadApk\s*=\s*['"]([^'"]+)['"]""", js
+          )
+
+          if not version_match or not apk_match:
               raise SystemExit("Could not read official version information.")
 
-          version = version.group(1)
-          apk = apk.group(1)
+          version = version_match.group(1)
+          apk = urljoin("https://mememori-game.com/", apk_match.group(1))
 
-          if apk.startswith("/"):
-              apk = "https://mememori-game.com" + apk
-          elif not apk.startswith("https://mememori-game.com/"):
+          parsed = urlparse(apk)
+          if parsed.scheme != "https" or parsed.hostname != "mememori-game.com":
               raise SystemExit("Unexpected APK URL.")
 
           page = f"""<!doctype html>
@@ -61,6 +71,7 @@ jobs:
 
           Path("index.html").write_text(page, encoding="utf-8")
           print("Updated version:", version)
+          print("Official APK URL:", apk)
           PY
 
       - name: Commit updated page
