@@ -1,1 +1,73 @@
 
+name: Update MementoMori version
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read official version information
+        run: |
+          python3 - <<'PY'
+          import re
+          import urllib.request
+          from pathlib import Path
+          from html import escape
+
+          url = "https://mememori-game.com/apps/vars.js"
+
+          with urllib.request.urlopen(url, timeout=30) as response:
+              js = response.read().decode("utf-8")
+
+          version = re.search(r"""var\s+apkVersion\s*=\s*['"]([^'"]+)['"]""", js)
+          apk = re.search(r"""var\s+downloadApk\s*=\s*['"]([^'"]+)['"]""", js)
+
+          if not version or not apk:
+              raise SystemExit("Could not read official version information.")
+
+          version = version.group(1)
+          apk = apk.group(1)
+
+          if apk.startswith("/"):
+              apk = "https://mememori-game.com" + apk
+          elif not apk.startswith("https://mememori-game.com/"):
+              raise SystemExit("Unexpected APK URL.")
+
+          page = f"""<!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="mementomori-version" content="{escape(version, quote=True)}">
+            <title>MementoMori BOI - {escape(version)}</title>
+          </head>
+          <body>
+            <h1>MementoMori BOI</h1>
+            <p>Version: {escape(version)}</p>
+            <a href="{escape(apk, quote=True)}">Download official APK</a>
+          </body>
+          </html>
+          """
+
+          Path("index.html").write_text(page, encoding="utf-8")
+          print("Updated version:", version)
+          PY
+
+      - name: Commit updated page
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet || git commit -m "Update MementoMori version"
+          git push
+
